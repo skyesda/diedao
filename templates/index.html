@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  {% set mode = mode | default('fall' if 'duration_threshold' in bootstrap.settings else 'knife') %}
+  {% set fall = mode == 'fall' %}
+  <title>{{ '人员晕倒、跌倒识别' if fall else '疑似刀具类物品识别' }} · 江岸街区</title>
+  <script>(function(){try{var t=localStorage.getItem('saig.theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t)}catch(e){document.documentElement.setAttribute('data-theme','light')}})();</script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='11') }}">
+</head>
+<body data-mode="{{ mode }}">
+  <header class="masthead">
+    <div class="mast-inner">
+      <a class="identity" href="/" aria-label="返回识别工作台">
+        <span class="identity-mark" aria-hidden="true"><i></i><b></b></span>
+        <span><strong>江岸 · 公共安全视觉</strong><small>本地视觉检测工作台</small></span>
+      </a>
+      <nav class="top-nav" aria-label="工作台导航">
+        <a href="#workspace" class="nav-current">识别工作台</a>
+        <button type="button" id="settingsOpen">规则设置</button>
+        <button type="button" id="auditOpen" aria-haspopup="dialog" aria-controls="auditDialog">测试情况</button>
+      </nav>
+      <div class="top-status">
+        <div class="model-pill" id="healthStatus"><span class="status-dot"></span><span id="healthText">模型连接中</span></div>
+        <time id="clock">--:--:--</time>
+        <button type="button" class="theme-toggle" id="themeToggle" title="切换浅色 / 深色模式" aria-label="切换浅色或深色模式">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <span id="themeLabel">深色</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page" id="workspace">
+    <section class="page-intro">
+      <div class="intro-text">
+        <div class="eyebrow">黎黄陂路历史文化街区 <span></span> {{ '人员姿态分析' if fall else '物品识别' }}</div>
+        <h1>{{ '人员晕倒、跌倒识别' if fall else '疑似刀具类物品识别' }}</h1>
+        <p>{{ '上传图片、视频或使用摄像头，查看倒地姿态和持续时间。' if fall else '查找手持或露出的刀具候选，核对局部细节与常见长条状物品。' }}</p>
+      </div>
+      <div class="summary" aria-label="本次工作台统计">
+        <div class="summary-item"><span>已检测</span><strong id="statTotal">0</strong><small>条记录</small></div>
+        <div class="summary-item accent"><span>待人工核查</span><strong id="statPending">0</strong><small>条候选</small></div>
+        <div class="summary-item"><span>复核完成</span><strong id="statReviewed">0</strong><small>条记录</small></div>
+      </div>
+    </section>
+
+    <section class="upload-panel card" aria-labelledby="uploadTitle">
+      <div class="panel-top">
+        <div class="panel-title">
+          <h2 id="uploadTitle">选择检测素材</h2>
+          <span class="muted file-help" id="fileHelp">本地处理 · 单张≤20MB</span>
+        </div>
+        <div class="segmented" id="inputMode" role="group" aria-label="输入方式">
+          <button type="button" data-mode="single" class="active" aria-pressed="true">单张图片</button>
+          {% if fall %}<button type="button" data-mode="sequence" aria-pressed="false">时序图片</button>{% endif %}
+          <button type="button" data-mode="video" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>视频上传</button>
+          <button type="button" data-mode="camera" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-3v10l-6-3"/></svg>摄像头</button>
+        </div>
+      </div>
+      <div class="upload-grid">
+        <button type="button" class="dropzone" id="dropzone">
+          <span class="upload-symbol" aria-hidden="true">↑</span>
+          <span class="drop-text">
+            <strong id="fileTitle">点击选择或拖入图片</strong>
+            <small id="fileSub">JPG、PNG、WEBP 等常见格式</small>
+          </span>
+          <span class="select-link" id="browseLabel">浏览</span>
+        </button>
+        <input type="file" id="fileInput" accept=".jpg,.jpeg,.png,.bmp,.webp,.gif,.tif,.tiff,image/*" hidden>
+        <label class="input-field"><span>模拟摄像头位置 <small id="locationRequirement">选填</small></span><input id="locationInput" maxlength="100" placeholder="如 街区入口 · 测试点位 A"></label>
+        <label class="input-field"><span><span id="timeLabel">图片记录时间</span> <small id="timeRequirement">选填</small></span><input id="timeInput" type="datetime-local" step="1"><span class="auto-clock" id="autoClock" hidden>自动记录本机时间</span></label>
+        <label class="input-field"><span>素材来源 <small>选填</small></span>
+          <select id="sourceInput">
+            <option value="">请选择素材来源</option>
+            <option value="公开图片数据集">公开图片数据集</option>
+            <option value="AI 生成图片">AI 生成图片</option>
+            <option value="经本人同意拍摄">经本人同意拍摄</option>
+          </select>
+        </label>
+        <button type="button" class="primary-button start-button" id="startBtn" disabled><span id="startText">开始识别</span><span class="button-arrow" aria-hidden="true">→</span></button>
+      </div>
+      {% if fall %}
+      <div id="sequenceSettings" class="sequence-setting" hidden>
+        <label class="input-field inline-field"><span>相邻图片间隔</span><select id="intervalInput"><option value="1">1 秒</option><option value="0.5">0.5 秒</option></select></label>
+        <p id="sequenceHint">请选取同一机位、连续时刻记录的多张图片，按文件名顺序计算。默认超过 10 秒需 12 张（间隔 1 秒）。</p>
+        <ol id="pendingFiles" class="pending-files"></ol>
+      </div>
+      {% endif %}
+      <div class="capture-panel" id="capturePanel" hidden>
+        <div class="capture-player" id="capturePlayer">
+          <video id="mediaPreview" muted playsinline preload="metadata" disablepictureinpicture></video>
+          <p id="captureEmpty">选择本地视频后可预览</p>
+          <span class="capture-live" id="liveBadge" hidden>摄像头已开启</span>
+        </div>
+        <div class="capture-options">
+          <div class="capture-heading"><strong id="captureTitle">视频取帧</strong>
+            <button type="button" id="releaseCamera" class="text-button danger" hidden>关闭摄像头</button>
+          </div>
+          <p id="captureHint"></p>
+          <div class="capture-controls">
+            <label class="input-field" id="cameraField" hidden><span>摄像头设备</span><select id="cameraDevice"><option value="">默认摄像头</option></select></label>
+            <label class="input-field"><span>取帧间隔</span><select id="sampleStep"><option value="1">每 1 秒</option><option value="0.5">每 0.5 秒</option></select></label>
+            <button type="button" class="secondary-button" id="snapshotBtn" disabled>识别当前帧</button>
+            <button type="button" class="stop-capture" id="stopCapture" hidden>停止检测</button>
+          </div>
+          <div class="scan-meter" id="scanMeter" hidden><div><strong id="scanTitle"></strong><span id="scanCount"></span></div>
+            <progress id="scanProgress" max="1" value="0"></progress>
+            <div class="last-sample" id="sampleBox" hidden><div class="sample-visual"><img id="sampleImg" alt="最近分析的画面"><svg id="sampleMarks" aria-hidden="true"></svg></div><p id="sampleDetail"></p></div>
+          </div>
+          <p class="capture-warning">仅限公开或经同意拍摄的素材，请勿使用真实监控画面。抽取的图片保存在本机，不录音，不保存原视频。</p>
+        </div>
+      </div>
+      <div class="upload-foot"><span id="sourceNotice">仅使用公开、AI 生成或经同意拍摄的图片，请勿上传真实监控图。</span><span id="uploadStatus" role="status"></span></div>
+      <div id="earlyPrompt" role="alert" hidden><img alt="首次超过阈值画面" id="earlyImage"><div><strong>疑似持续倒地，请人工核查</strong><p id="earlyText"></p></div></div>
+    </section>
+
+    <section class="analysis-grid" aria-label="识别结果与人工复核">
+      <article class="card preview-card">
+        <header class="panel-top preview-head">
+          <div class="panel-title"><h2>检测画面</h2><span class="meta-label" id="imageMeta"></span></div>
+          <div class="view-tools"><button type="button" id="boxToggle" class="toggle-button active" aria-pressed="true">检测框</button><button type="button" id="downloadEvidence" class="text-button" disabled>保存提示截图 ↓</button></div>
+        </header>
+        <div class="stage" id="stage">
+          <div class="empty-stage" id="emptyStage">
+            <div class="focus-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><span></span></div>
+            <strong id="emptyTitle">等待检测图片</strong>
+            <p id="emptyText">可上传图片、选择视频或使用本机摄像头。</p>
+            <button class="empty-upload" id="emptyUpload" type="button">选择图片</button>
+          </div>
+          <img id="sceneImg" alt="当前检测图片" hidden>
+          <svg id="overlay" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+          <div class="stage-label" id="stageLabel" hidden></div>
+          <div class="stage-time" id="stageTime" hidden></div>
+        </div>
+        <div class="preview-footer">
+          <span class="preview-caption" id="previewCaption">上传后展示实际模型检测框与证据画面</span><span id="imageResolution"></span>
+        </div>
+        <div class="timeline-area" id="timelineArea" hidden>
+          <div class="timeline-head"><h3>时间序列</h3><span id="timelineSummary">—</span></div>
+          <div class="frame-list" id="frameList"></div>
+        </div>
+        <section class="assist-panel" id="assistPanel" hidden>
+          <div class="assist-head"><h3>{{ '相似动作核对' if fall else '易混物核对' }}</h3>
+            <button type="button" id="markArea" class="text-button" aria-pressed="false">圈选区域</button>
+            <button type="button" id="clearArea" class="text-button">还原</button>
+            <button type="button" id="compareNow" class="secondary-button">辅助核对</button>
+          </div>
+          <p id="compareNote" aria-live="polite"></p>
+        </section>
+        <div class="notice-message" id="notice" hidden></div>
+      </article>
+
+      <aside class="card result-card">
+        <div class="panel-top"><div class="panel-title"><h2>人工复核</h2></div><span class="result-state" id="resultState">等待识别</span></div>
+        <div class="result-main">
+          <div class="result-topline"><span class="result-kicker">{{ '初筛姿态' if fall else '物品初筛' }}</span><span id="resultType" class="result-type">—</span></div>
+          <h3 id="verdict">尚未识别</h3>
+          <p id="verdictDetail" class="verdict-detail">上传图片后查看模型候选与复核条件。</p>
+          <div class="confidence-head"><span id="confidenceLabel">检测置信度</span><strong id="confidence">—</strong></div>
+          <div class="confidence-track" id="confidenceBar" role="progressbar" aria-label="检测分数" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="confidenceFill"></div><i id="thresholdMarker"></i></div>
+          <div class="confidence-note" id="confidenceNote">按当前提示阈值进行复核排序</div>
+        </div>
+        {% if fall %}
+        <section class="criteria-block" aria-label="倒地持续时间">
+          <div class="criteria-heading"><h3>倒地持续判断</h3><span id="durationRule">阈值 10 秒</span></div>
+          <div class="duration-row"><div><strong id="duration">—</strong><span id="durationUnit">秒</span></div><span id="durationStatus" class="neutral-text">需要时序图片</span></div>
+          <div class="track-links" id="trackLinks" hidden></div>
+          <div class="duration-track"><div id="durationFill"></div></div>
+          <p id="durationNote">单张图片只能判断姿态。时序图片才提供持续时间证据。</p>
+        </section>
+        <section class="criteria-block secondary-block">
+          <div class="criteria-heading"><h3>排除动作</h3><button class="text-button" type="button" id="rulesShortcut">调整规则</button></div>
+          <div id="confusableList" class="capability-list"></div>
+          <p id="observationText" class="quiet-note">已识别的正常动作将在此展示。</p>
+        </section>
+        {% else %}
+        <section class="criteria-block crop-block">
+          <div class="criteria-heading"><h3>目标局部放大</h3><div class="crop-tools"><span id="cropCaption">实际检测框</span><button id="cropOpen" class="text-button" type="button" disabled>查看大图</button></div></div>
+          <div class="crop-stage"><canvas id="cropCanvas" width="480" height="208" hidden></canvas><div id="cropEmpty" class="crop-empty">检测到候选后显示局部图</div></div>
+          <div class="crop-info"><span id="cropCategory">目标类别 —</span><span id="cropRatio">区域占比 —</span><span id="cropSource">—</span></div>
+          <div id="objectChoices" class="object-choices"></div>
+        </section>
+        <section class="criteria-block secondary-block">
+          <div class="criteria-heading"><h3>常见长条物</h3><button class="text-button" type="button" id="rulesShortcut">排除设置</button></div>
+          <div id="confusableList" class="capability-list"></div>
+        </section>
+        {% endif %}
+        <dl class="event-meta" id="eventMeta">
+          <div><dt>记录时间</dt><dd>—</dd></div><div><dt>测试位置</dt><dd>—</dd></div><div><dt>推理耗时</dt><dd>—</dd></div>
+        </dl>
+        <label id="reasonField" class="reason-field" hidden>人工排除原因
+          <select id="reasonSelect" aria-label="人工排除原因"></select>
+        </label>
+        <div class="review-actions" id="reviewActions"><button type="button" class="primary-button" disabled>确认疑似提示</button><button type="button" class="secondary-button" disabled>标记误报</button></div>
+        <p class="manual-note">人工复核仅记录核查结论，系统不会自动定性或处置。</p>
+      </aside>
+    </section>
+
+    <section class="card records-card" aria-labelledby="recordsTitle">
+      <header class="panel-top">
+        <div class="panel-title"><h2 id="recordsTitle">本次复核记录</h2><span class="muted" id="recordCount">0 条</span></div>
+        <div class="record-controls"><div id="recordFilters" class="segmented"></div><button class="text-button" type="button" id="refreshBtn">刷新</button><button class="text-button danger" type="button" id="clearBtn">清空记录</button></div>
+      </header>
+      <div class="table-scroll">
+        <table><thead><tr><th>画面与记录</th><th>测试位置</th><th>初筛结果</th><th>检测分数</th><th>复核状态</th><th>操作</th></tr></thead><tbody id="recordsBody"></tbody></table>
+      </div>
+      <div id="recordEmpty" class="record-empty">暂无记录，完成一次图片识别后将显示结果。</div>
+      <div class="review-log" id="reviewLog" hidden><h3>所选记录的复核日志</h3><ul id="logItems"></ul></div>
+    </section>
+
+    <footer class="page-footer"><span>江岸公共安全视觉 · 本地离线处理</span><span>仅作提示 · 无人脸识别 · 无身份比对</span></footer>
+  </main>
+
+  <dialog id="settingsDialog" class="dialog">
+    <form method="dialog" class="dialog-header"><div><h2>识别规则设置</h2><p>调整图片初筛提示条件，已保存的人工复核记录仍可查看。</p></div><button class="close-button" aria-label="关闭">×</button></form>
+    <div class="dialog-body">
+      <div class="settings-group"><label for="confRange">目标置信度阈值 <strong id="confVal">0.25</strong></label><input type="range" id="confRange" min="{{ 20 if fall else 25 }}" max="95" step="1" value="25"><div class="scale-label"><span>{{ '0.20' if fall else '0.25' }}</span><span>0.95</span></div></div>
+      {% if fall %}
+      <div class="settings-group"><label for="durRange">连续倒地持续时间 <strong id="durVal">10 秒</strong></label><input type="range" id="durRange" min="3" max="60" step="1" value="10"><div class="scale-label"><span>3 秒</span><span>60 秒</span></div></div>
+      {% endif %}
+      <div class="settings-group"><h3>{{ '正常动作排除' if fall else '易混物品排除' }}</h3><p class="quiet-note">仅可设置当前模型具备的识别类别。</p><div id="settingsExclusions" class="settings-exclusions"></div></div>
+    </div>
+    <div class="dialog-actions"><button class="secondary-button" id="settingsReset" type="button">恢复默认</button><button class="primary-button" id="settingsSave" type="button">保存并应用</button></div>
+  </dialog>
+
+  <dialog id="auditDialog" class="dialog audit-dialog" aria-labelledby="auditTitle" aria-describedby="auditSubtitle">
+    <form method="dialog" class="dialog-header">
+      <div>
+        <h2 id="auditTitle">测试情况</h2>
+        <p id="auditSubtitle"></p>
+      </div>
+      <button class="close-button" aria-label="关闭测试情况">×</button>
+    </form>
+    <div class="dialog-body" id="testBody">
+      <p id="testEmpty" class="test-note" hidden></p>
+      <section id="testOverview" aria-labelledby="overviewTitle">
+        <div class="test-heading"><h3 id="overviewTitle">通用图片</h3><span id="testTotal"></span></div>
+        <dl id="testMetrics" class="test-metrics"></dl>
+        <p id="testContext" class="test-context"></p>
+      </section>
+      <section id="testScenarios" aria-labelledby="scenarioTitle">
+        <h3 id="scenarioTitle">不同场景的表现</h3>
+        <table class="audit-table" aria-labelledby="scenarioTitle">
+          <thead><tr><th scope="col">测试项目</th><th scope="col">实测结果</th><th scope="col">样本说明</th></tr></thead>
+          <tbody id="auditRows"></tbody>
+        </table>
+        <p class="test-note" id="testNote"></p>
+      </section>
+      <details id="modelInfo">
+        <summary>模型信息<span id="modelDevice"></span></summary>
+        <div id="modelDetails" class="model-details"></div>
+      </details>
+    </div>
+    <div class="dialog-actions"><button class="primary-button" type="button" id="auditClose">返回工作台</button></div>
+  </dialog>
+  {% if not fall %}
+  <dialog id="cropDialog" class="dialog crop-dialog">
+    <form method="dialog" class="dialog-header"><div><h2>目标局部证据</h2><p id="largeCropCaption"></p></div><button class="close-button" aria-label="关闭">×</button></form>
+    <canvas id="largeCrop" width="900" height="560" aria-label="放大的目标检测区域"></canvas>
+  </dialog>
+  {% endif %}
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script id="bootstrap" type="application/json">{{ bootstrap | tojson }}</script>
+  <script src="{{ url_for('static', filename='js/capture.js', v='7') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='12') }}"></script>
+</body>
+</html>

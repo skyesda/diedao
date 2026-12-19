@@ -1,0 +1,10 @@
+node_modules
+static/uploads
+static/vendor
+datasets
+runs
+weights
+models
+data
+test_images
+*.log

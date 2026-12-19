@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+*.log
+.DS_Store
+Thumbs.db
+
+# 运行时数据与用户上传（不进入版本库）
+data/
+static/uploads/
+
+# 大体积权重、公开预训练权重与数据集由部署环境单独放置
+*.pt
+*.onnx
+*.engine
+weights/
+datasets/
+runs/
+test_images/
+
+# 非运行时使用的静态样例与模拟场景素材（仅本机验证留档）
+static/scenes/
+static/test-cases/

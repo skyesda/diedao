@@ -1,0 +1,12 @@
+# 订单03 人员晕倒、跌倒识别 —— 运行与开发依赖
+# 环境：Python 3.10，CUDA 11.8（RTX 3050 Ti Laptop 4GB 实测）
+flask>=3.0,<4
+pillow>=10.0
+numpy>=1.26,<3
+torch>=2.1
+ultralytics>=8.1
+opencv-python>=4.8
+
+# 开发与质量（可选）
+pytest>=8.0
+ruff>=0.6

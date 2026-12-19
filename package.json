@@ -1,0 +1,17 @@
+{
+  "name": "saig-03-fall-detection",
+  "version": "1.0.0",
+  "private": true,
+  "description": "订单03 人员晕倒、跌倒识别 —— 前端静态资源格式与检查脚本",
+  "scripts": {
+    "lint": "eslint \"static/js/**/*.js\"",
+    "format": "prettier --write \"static/js/**/*.js\" \"static/css/**/*.css\"",
+    "format:check": "prettier --check \"static/js/**/*.js\" \"static/css/**/*.css\"",
+    "check": "npm run format:check && npm run lint",
+    "py:check": "ruff check ."
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.3"
+  }
+}
