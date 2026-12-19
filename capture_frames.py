@@ -40,7 +40,7 @@ def _knife_frame(frame, detections, classify):
 
 
 def capture_frame(runtime, directory, engine, context, settings, decorate, *,
-                  fall_candidates=None, observed_posture=None, classify=None):
+                  fall_candidates=None, observed_posture=None, classify=None, persist=None):
     """一组画面共享一条记录，按视频位置或本机单调时钟计时。"""
     kind = request.form.get("kind")
     previous_id = request.form.get("id", "")
@@ -147,6 +147,8 @@ def capture_frame(runtime, directory, engine, context, settings, decorate, *,
                 events.insert(0, event)
             accepted = True
             runtime.update(selected=event["id"], elapsed_ms=event["inference_ms"], notice=event["note"])
+            if persist is not None:
+                persist(event)
             return jsonify(id=event["id"], frame=item["frames"][-1], alarm=item["alarm_ready"],
                            duration=item.get("duration_s"), trigger_at=item.get("trigger_at"),
                            degraded=bool(event.get("degraded")), inference_ms=result["elapsed_ms"])

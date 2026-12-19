@@ -1053,103 +1053,96 @@
     }
   }
 
-  function openAudit() {
-    const model = state.model;
-    const ready = model?.loaded && !model.degraded;
-    const counts = ready ? state.audit_counts : null;
-    const sample = counts?.stress;
-    const title = fall ? '跌倒检测' : '刀具检测';
-    const rate = (part, total) => (total > 0 && Number.isFinite(part) ? ((100 * part) / total).toFixed(1) + '%' : '—');
-    const breakdown = (part, total) => (total > 0 ? part + '/' + total : '暂无样本');
-    $('auditSubtitle').textContent = [title, counts?.tested_on, '本机离线测试'].filter(Boolean).join(' · ');
-    $('testOverview').hidden = !counts;
-    $('testScenarios').hidden = !sample;
-    $('testEmpty').hidden = Boolean(counts);
-    $('testEmpty').textContent = ready
-      ? '当前配置没有对应的测试记录。恢复默认规则后可查看已有结果。'
-      : '模型未完整加载，暂时无法核对测试结果。';
-    $('testMetrics').replaceChildren();
-    $('auditRows').replaceChildren();
-    $('testTotal').textContent = '';
-    $('testContext').textContent = '';
-    $('testNote').textContent = '';
-    if (counts) {
-      const { tp, tn, fp, fn, total, localized } = counts;
-      const positive = tp + fn;
-      $('testTotal').textContent = '共 ' + total + ' 张';
-      const metrics = [
-        ['准确率', tp + tn, total, '判断正确'],
-        ['精确率', tp, tp + fp, '提示正确'],
-        ['召回率', tp, positive, '检出目标'],
-        ['误报率', fp, fp + tn, '错误提示'],
-      ];
-      for (const [name, part, size, meaning] of metrics) {
-        const item = make('div');
-        item.append(make('dt', name), make('dd', rate(part, size)), make('dd', meaning + ' ' + breakdown(part, size)));
-        $('testMetrics').append(item);
-      }
-      $('testContext').textContent = fall
-        ? positive + ' 张倒地图片中，' + localized + ' 张有定位框，' + (tp - localized) + ' 张仅有整图提示。'
-        : positive + ' 张含刀具图片中，' + localized + ' 张至少有一个框与标注框的交并比达到 50%。';
+  const historyState = { page: 1, pages: 1, total: 0, size: 10, loading: false, items: [] };
+
+  function historyTime(value) {
+    if (!value) return '—';
+    return String(value).replace('T', ' ');
+  }
+
+  function historyStatusText(status) {
+    return status || '待复核';
+  }
+
+  function renderHistory(data) {
+    Object.assign(historyState, {
+      page: data.page || 1,
+      pages: data.pages || 1,
+      total: data.total || 0,
+      size: data.page_size || 10,
+      items: data.items || [],
+    });
+    $('historySubtitle').textContent =
+      '本地 SQLite 存储 · 共 ' + (data.total_all || 0) + ' 条，工作台队列 ' + (data.in_queue || 0) + ' 条';
+    $('historyRows').replaceChildren();
+    $('historyEmpty').hidden = historyState.items.length > 0;
+    if (!historyState.items.length)
+      $('historyEmpty').textContent = state.history_total ? '没有符合条件的历史记录。' : '暂无历史记录。';
+    for (const item of historyState.items) {
+      const row = make('tr');
+      row.append(
+        make('td', historyTime(item.created_at)),
+        make('td', item.channel || '—'),
+        make('td', item.location || '—')
+      );
+      const summary = make('td', item.summary || '—');
+      if (item.score > 0) summary.append(make('span', scoreText(item.score)));
+      row.append(summary, make('td', historyStatusText(item.status)));
+      const actions = make('td');
+      const view = button(item.in_queue ? '查看' : '载入工作台', 'text-button', async () => {
+        try {
+          if (item.in_queue) {
+            const next = await post('/api/select', { id: item.id });
+            apply(next);
+          } else {
+            const next = await post('/api/history/' + encodeURIComponent(item.id) + '/restore', {});
+            apply(next);
+          }
+          $('historyDialog').close();
+          tell('已载入历史记录 ' + item.id);
+        } catch (error) {
+          tell(error.message, true);
+        }
+      });
+      actions.append(view);
+      row.append(actions);
+      $('historyRows').append(row);
     }
-    if (sample) {
-      const scenarios = fall
-        ? [
-            ['正常动作误报', sample.false_actions, sample.actions, '坐下、蹲下、系鞋带和蹲拍图片'],
-            ['倒地画面检出', sample.pose_hits, sample.pose_frames, '模拟跌倒和日常活动中的倒地帧'],
-            ['非倒地画面误报', sample.normal_hits, sample.normal_frames, '标注为非倒地的画面，已排除过渡帧'],
-            ['模拟跌倒帧检出', sample.hits, sample.positive, '仅统计模拟跌倒中的倒地帧'],
-          ]
-        : [
-            ['手持刀具检出', sample.hit, sample.handheld, '手持刀具的合成远景图片'],
-            ['远景正确定位', sample.located, sample.handheld, '同组图片中，检测框与标注框交并比达到 50%'],
-            ['易混物误报', sample.fp, sample.negative, '雨伞、自拍杆、长面包和扇子'],
-            ['自拍杆误报', sample.selfie_fp, sample.selfies, '仅统计易混物中的自拍杆'],
-            [
-              '一秒内完成',
-              sample.on_time,
-              sample.total,
-              '从上传到返回结果，95% 的请求在 ' + (sample.p95 / 1000).toFixed(2) + ' 秒内完成',
-            ],
-          ];
-      const cross = sample.cross;
-      if (cross && fall) {
-        scenarios.push(
-          ['新录像倒地提示', cross.post_hits, cross.positive, '跌倒动作结束后至少有一帧提示的录像，各片段只计一次'],
-          ['新录像非跌倒时段提示', cross.normal_hits, cross.normal, '跌倒前及无跌倒录像的采样帧，含整图提示'],
-          ['无跌倒录像误报警', cross.negative_alerts, cross.negative, '整段录像中触发持续倒地告警的比例']
-        );
-      } else if (cross) {
-        scenarios.push(
-          ['新图片检出', cross.hits, cross.positive, '含刀具的合成图及公开图片'],
-          ['新图片正确定位', cross.located, cross.positive, '至少一个检测框与标注框交并比达到 50%'],
-          ['新图片误报', cross.fp, cross.negative, '餐具、雨伞、面包和球棒等对照图']
-        );
-      }
-      for (const [name, part, total, description] of scenarios) {
-        if (!Number.isFinite(part) || !Number.isFinite(total)) continue;
-        const row = make('tr');
-        const label = make('th', name);
-        label.scope = 'row';
-        const result = make('td');
-        result.append(make('strong', rate(part, total)), make('span', breakdown(part, total)));
-        row.append(label, result, make('td', description));
-        $('auditRows').append(row);
-      }
-      $('testNote').textContent = fall
-        ? sample.clips +
-          ' 段视频中，标注的倒地时间最长为 ' +
-          sample.max_span +
-          ' 秒，未超过当前的 ' +
-          state.settings.duration_threshold +
-          ' 秒门槛。持续倒地的报警召回率和响应时间仍待验证。'
-        : '手持远景仍容易漏检。请放大人物手部核对，发现遗漏时可圈选区域并人工补报。';
+    $('historyPager').hidden = historyState.pages <= 1;
+    $('historyPage').textContent = '第 ' + historyState.page + ' / ' + historyState.pages + ' 页';
+    $('historyPrev').disabled = historyState.page <= 1;
+    $('historyNext').disabled = historyState.page >= historyState.pages;
+  }
+
+  async function loadHistory(page) {
+    if (historyState.loading) return;
+    historyState.loading = true;
+    const params = new URLSearchParams({
+      page: String(page || historyState.page || 1),
+      page_size: String(historyState.size || 10),
+    });
+    const query = $('historyQuery').value.trim();
+    const status = $('historyStatus').value;
+    const channel = $('historyChannel').value;
+    if (query) params.set('q', query);
+    if (status) params.set('status', status);
+    if (channel) params.set('channel', channel);
+    try {
+      const data = await request('/api/history?' + params.toString());
+      renderHistory(data);
+    } catch (error) {
+      $('historyRows').replaceChildren();
+      $('historyEmpty').hidden = false;
+      $('historyEmpty').textContent = error.message;
+      $('historyPager').hidden = true;
+    } finally {
+      historyState.loading = false;
     }
-    $('modelInfo').open = false;
-    $('modelDevice').textContent = ready ? (model.device === 'cuda' ? 'GPU' : 'CPU') : '未完整加载';
-    $('modelDetails').textContent = model?.weights_name || '暂无可用模型';
-    $('auditDialog').showModal();
-    $('testBody').scrollTop = 0;
+  }
+
+  function openHistory() {
+    $('historyDialog').showModal();
+    loadHistory(1);
   }
 
   function saveEvidence() {
@@ -1305,8 +1298,20 @@
   $('downloadEvidence').addEventListener('click', saveEvidence);
   $('settingsOpen').addEventListener('click', openSettings);
   $('rulesShortcut').addEventListener('click', openSettings);
-  $('auditOpen').addEventListener('click', openAudit);
-  $('auditClose').addEventListener('click', () => $('auditDialog').close());
+  $('historyOpen').addEventListener('click', openHistory);
+  $('historyClose').addEventListener('click', () => $('historyDialog').close());
+  $('historyFilters').addEventListener('submit', (event) => {
+    event.preventDefault();
+    loadHistory(1);
+  });
+  $('historyReset').addEventListener('click', () => {
+    $('historyQuery').value = '';
+    $('historyStatus').value = '';
+    $('historyChannel').value = '';
+    loadHistory(1);
+  });
+  $('historyPrev').addEventListener('click', () => loadHistory(historyState.page - 1));
+  $('historyNext').addEventListener('click', () => loadHistory(historyState.page + 1));
   if (!fall) {
     $('cropOpen').addEventListener('click', () => {
       const picks = candidates(state.selected, null),

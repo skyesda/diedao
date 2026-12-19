@@ -20,7 +20,7 @@
       <nav class="top-nav" aria-label="工作台导航">
         <a href="#workspace" class="nav-current">识别工作台</a>
         <button type="button" id="settingsOpen">规则设置</button>
-        <button type="button" id="auditOpen" aria-haspopup="dialog" aria-controls="auditDialog">测试情况</button>
+        <button type="button" id="historyOpen" aria-haspopup="dialog" aria-controls="historyDialog">历史记录</button>
       </nav>
       <div class="top-status">
         <div class="model-pill" id="healthStatus"><span class="status-dot"></span><span id="healthText">模型连接中</span></div>
@@ -227,35 +227,35 @@
     <div class="dialog-actions"><button class="secondary-button" id="settingsReset" type="button">恢复默认</button><button class="primary-button" id="settingsSave" type="button">保存并应用</button></div>
   </dialog>
 
-  <dialog id="auditDialog" class="dialog audit-dialog" aria-labelledby="auditTitle" aria-describedby="auditSubtitle">
+  <dialog id="historyDialog" class="dialog audit-dialog history-dialog" aria-labelledby="historyTitle" aria-describedby="historySubtitle">
     <form method="dialog" class="dialog-header">
       <div>
-        <h2 id="auditTitle">测试情况</h2>
-        <p id="auditSubtitle"></p>
+        <h2 id="historyTitle">历史记录</h2>
+        <p id="historySubtitle">本地 SQLite 存储</p>
       </div>
-      <button class="close-button" aria-label="关闭测试情况">×</button>
+      <button class="close-button" aria-label="关闭历史记录">×</button>
     </form>
-    <div class="dialog-body" id="testBody">
-      <p id="testEmpty" class="test-note" hidden></p>
-      <section id="testOverview" aria-labelledby="overviewTitle">
-        <div class="test-heading"><h3 id="overviewTitle">通用图片</h3><span id="testTotal"></span></div>
-        <dl id="testMetrics" class="test-metrics"></dl>
-        <p id="testContext" class="test-context"></p>
-      </section>
-      <section id="testScenarios" aria-labelledby="scenarioTitle">
-        <h3 id="scenarioTitle">不同场景的表现</h3>
-        <table class="audit-table" aria-labelledby="scenarioTitle">
-          <thead><tr><th scope="col">测试项目</th><th scope="col">实测结果</th><th scope="col">样本说明</th></tr></thead>
-          <tbody id="auditRows"></tbody>
+    <div class="dialog-body" id="historyBody">
+      <form id="historyFilters" class="history-filters">
+        <label class="history-field history-field-keyword"><span>关键词</span><input id="historyQuery" type="search" maxlength="100" placeholder="记录编号 / 点位 / 摘要"></label>
+        <label class="history-field"><span>状态</span><select id="historyStatus"><option value="">全部状态</option><option value="待复核">待复核</option><option value="已确认">已确认</option><option value="误报">误报</option><option value="已处置">已处置</option></select></label>
+        <label class="history-field"><span>来源</span><select id="historyChannel"><option value="">全部来源</option><option value="本地上传图片">本地上传图片</option><option value="本地时序图片">本地时序图片</option><option value="本地视频">本地视频</option><option value="本机摄像头">本机摄像头</option><option value="本机摄像头采集">本机摄像头采集</option><option value="本地视频截帧">本地视频截帧</option><option value="摄像头拍照">摄像头拍照</option></select></label>
+        <div class="history-filter-actions"><button type="submit" class="secondary-button" id="historySearch">查询</button><button type="button" class="secondary-button" id="historyReset">重置</button></div>
+      </form>
+      <p id="historyEmpty" class="test-note" hidden>暂无历史记录。</p>
+      <div class="history-table-wrap">
+        <table class="audit-table history-table">
+          <thead><tr><th scope="col">记录时间</th><th scope="col">来源</th><th scope="col">点位</th><th scope="col">摘要</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+          <tbody id="historyRows"></tbody>
         </table>
-        <p class="test-note" id="testNote"></p>
-      </section>
-      <details id="modelInfo">
-        <summary>模型信息<span id="modelDevice"></span></summary>
-        <div id="modelDetails" class="model-details"></div>
-      </details>
+      </div>
+      <div class="history-pager" id="historyPager" hidden>
+        <button type="button" class="secondary-button" id="historyPrev">上一页</button>
+        <span id="historyPage"></span>
+        <button type="button" class="secondary-button" id="historyNext">下一页</button>
+      </div>
     </div>
-    <div class="dialog-actions"><button class="primary-button" type="button" id="auditClose">返回工作台</button></div>
+    <div class="dialog-actions"><button class="primary-button" type="button" id="historyClose">返回工作台</button></div>
   </dialog>
   {% if not fall %}
   <dialog id="cropDialog" class="dialog crop-dialog">
@@ -266,6 +266,6 @@
   <div class="toast" id="toast" role="status" hidden></div>
   <script id="bootstrap" type="application/json">{{ bootstrap | tojson }}</script>
   <script src="{{ url_for('static', filename='js/capture.js', v='7') }}"></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='12') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='13') }}"></script>
 </body>
 </html>

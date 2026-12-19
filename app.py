@@ -32,6 +32,7 @@ from fall_rules import (
     longest_fall,
     observed_posture,
 )
+from history_store import HistoryStore
 from media_utils import MediaError, save_image
 from yolo_engine import FallEngine, YoloEngine
 
@@ -40,6 +41,7 @@ DATA_DIR = BASE_DIR / "data"
 UPLOAD_DIR = BASE_DIR / "static" / "uploads"
 EVENTS_PATH = DATA_DIR / "events.json"
 SETTINGS_PATH = DATA_DIR / "settings.json"
+HISTORY_DB = Path(os.environ.get("ORDER_HISTORY_DB", DATA_DIR / "history.db"))
 MODEL_PATH = Path(os.environ.get("ORDER_MODEL_PATH", BASE_DIR / "models" / "fall.pt"))
 
 app = Flask(__name__)
@@ -78,13 +80,17 @@ ACTIONS = {
     "reopen": ("待复核", "撤回复核"),
 }
 
+store = HistoryStore(HISTORY_DB)
+
 started_at = time.time()
 runtime = {
-    "events": [],
-    "selected": None,
+    "events": store.load_queue(),
+    "selected": store.load_selected(),
     "notice": None,
     "elapsed_ms": None,
 }
+if runtime["events"] and not any(ev["id"] == runtime["selected"] for ev in runtime["events"]):
+    runtime["selected"] = runtime["events"][0]["id"]
 
 # 部署升级时可恢复刚从本地 API 导出的复核队列。
 if os.environ.get("ORDER_RESTORE_QUEUE_PATH"):
@@ -120,10 +126,11 @@ def image_context():
 
 
 def load_settings() -> dict:
-    saved = {}
-    if SETTINGS_PATH.exists():
+    saved = store.load_settings()
+    if saved is None and SETTINGS_PATH.exists():
         with contextlib.suppress(Exception):
             saved = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+    saved = saved or {}
     s = copy.deepcopy(DEFAULT_SETTINGS)
     for k in s:
         if k not in saved:
@@ -142,11 +149,45 @@ def load_settings() -> dict:
 def save_settings(settings: dict) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     SETTINGS_PATH.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
+    store.save_settings(settings)
 
 
 def ensure_events() -> list[dict]:
     """事件队列仅来自本机真实上传推理，不加载任何预置演示数据。"""
     return runtime["events"]
+
+
+def persist_event(event: dict, settings: dict | None = None) -> None:
+    """写入本地 SQLite：工作台队列与历史记录共用同一张表。"""
+    try:
+        item = decorate(event, settings or load_settings(), event["id"])
+        store.save_event(event, summary=event_summary(item), score=best_score(item) or 0)
+    except Exception:
+        app.logger.exception("历史记录写入失败")
+
+
+def event_summary(item: dict) -> str:
+    """历史记录列表展示用的摘要文本。"""
+    posture = item.get("posture") or item.get("category") or "未检出"
+    if item.get("excluded"):
+        action = (item.get("action") or {}).get("label") if isinstance(item.get("action"), dict) else None
+        return f"动作排除 · {action or posture}"
+    if item.get("alarm_ready"):
+        return f"持续倒地待核查 · {posture}"
+    if item.get("manual_review_ready"):
+        return f"待人工复核 · {posture}"
+    return posture
+
+
+def best_score(item: dict) -> float | None:
+    if item.get("posture") == "疑似倒地场景":
+        return item.get("scene_conf")
+    return item.get("conf") if (item.get("conf") or 0) > 0 else None
+
+
+def sync_selected() -> None:
+    with contextlib.suppress(Exception):
+        store.save_selected(runtime.get("selected"))
 
 
 def decorate(ev: dict, settings: dict, sel_id: str | None) -> dict:
@@ -230,15 +271,10 @@ def build_state(notice=None) -> dict:
         st = ev.get("status")
         if st in counts:
             counts[st] += 1
-    audit = None
-    if "ORDER_MODEL_PATH" not in os.environ and model["loaded"] and not model.get("degraded"):
-        try:
-            report = BASE_DIR.parent / "模型准确率复核" / "fall_dashboard.json"
-            benchmark = json.loads(report.read_text(encoding="utf-8"))
-            if benchmark["engine"] == model["weights_name"] and benchmark["thresholds"] == settings:
-                audit = benchmark["counts"]
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
+    try:
+        history_total = store.history(page=1, page_size=1)["total_all"]
+    except Exception:
+        history_total = 0
     return {
         "server_time": now_hms(),
         "events": decorated,
@@ -256,7 +292,7 @@ def build_state(notice=None) -> dict:
         "disclaimer": "AI 仅对画面中的姿态与持续时间做初筛提示，不构成医疗诊断；是否跌倒须由现场人员或复核员确认。",
         "model": model,
         "elapsed_ms": runtime.get("elapsed_ms"),
-        "audit_counts": audit,
+        "history_total": history_total,
         "review_reasons": REVIEW_REASONS,
     }
 
@@ -286,6 +322,40 @@ def api_select():
     if target is None:
         return jsonify({"error": "事件不存在"}), 404
     runtime["selected"] = target["id"]
+    sync_selected()
+    return jsonify(build_state())
+
+
+@app.get("/api/history")
+def api_history():
+    """历史记录分页查询，数据来自本地 SQLite。"""
+    try:
+        page = int(request.args.get("page", "1"))
+        page_size = int(request.args.get("page_size", "10"))
+    except ValueError:
+        return jsonify(error="分页参数无效"), 400
+    data = store.history(
+        keyword=request.args.get("q", "").strip()[:100],
+        status=request.args.get("status", "").strip()[:20],
+        channel=request.args.get("channel", "").strip()[:20],
+        page=page,
+        page_size=page_size,
+    )
+    return jsonify(data)
+
+
+@app.post("/api/history/<event_id>/restore")
+def api_history_restore(event_id):
+    """把历史记录重新载入工作台队列，便于再次查看与复核。"""
+    if any(ev["id"] == event_id for ev in runtime["events"]):
+        return jsonify(error="该记录已在工作台队列中"), 409
+    event = store.restore_event(event_id)
+    if event is None:
+        return jsonify(error="历史记录不存在"), 404
+    persist_event(event)
+    runtime["events"].insert(0, event)
+    runtime["selected"] = event_id
+    sync_selected()
     return jsonify(build_state())
 
 
@@ -372,6 +442,8 @@ def api_review(event_id):
         target.setdefault("history", []).insert(0, entry)
     runtime["selected"] = target["id"]
     runtime["notice"] = None
+    persist_event(target)
+    sync_selected()
     return jsonify(build_state(notice=None))
 
 
@@ -409,8 +481,10 @@ def api_settings():
 @app.post("/api/capture/frame")
 def api_capture_frame():
     from capture_frames import capture_frame
-    return capture_frame(runtime, UPLOAD_DIR, engine, image_context, load_settings(), decorate,
-                         fall_candidates=fall_candidates, observed_posture=observed_posture)
+    settings = load_settings()
+    return capture_frame(runtime, UPLOAD_DIR, engine, image_context, settings, decorate,
+                         fall_candidates=fall_candidates, observed_posture=observed_posture,
+                         persist=lambda event: persist_event(event, settings))
 
 
 @app.route("/api/upload", methods=["POST"])
@@ -521,6 +595,8 @@ def api_upload():
                 pass
     events.insert(0, new_event)
     runtime["selected"] = new_event["id"]
+    persist_event(new_event, settings)
+    sync_selected()
     return jsonify(build_state())
 
 
@@ -656,16 +732,20 @@ def api_upload_sequence():
     }
     runtime["events"].insert(0, event)
     runtime.update(selected=event["id"], notice=note, elapsed_ms=elapsed)
+    persist_event(event, settings)
+    sync_selected()
     return jsonify(build_state())
 
 
 @app.route("/api/reset", methods=["POST"])
 def api_reset():
-    """清空事件队列，不恢复任何示例/模拟事件。"""
+    """清空工作台队列，不恢复任何示例/模拟事件；已产生的记录保留在历史数据库中。"""
     runtime["events"] = []
     runtime["selected"] = None
     runtime["notice"] = None
     runtime["elapsed_ms"] = None
+    store.archive_queue()
+    sync_selected()
     return jsonify(build_state(notice=None))
 
 

@@ -10,6 +10,7 @@
 - **正常动作排除**：动作判别为正常动作且规则开启时，弱倒地框不再作为提示；高置信定位（≥ 0.80）仍保留供人工复核。
 - **时序 / 视频 / 摄像头取帧**：相邻帧一对一跟踪，按持续时长触发告警；同一画面不重复计时。
 - **人工复核**：待复核 → 已确认 / 误报 / 已处置，可撤回复核；支持圈选区域辅助核对与人工补报。
+- **历史记录**：记录写入本地 SQLite（`data/history.db`），支持关键词、状态、来源筛选与分页；清空工作台只归档队列不删历史，历史记录可重新载入工作台查看与复核。
 - **规则可配置**：持续时间阈值（3–60 秒）、最低置信度（0.20–0.95）、四类正常动作排除开关。
 - **主题**：公安后台视觉规范，浅色 / 深色一键切换（`html[data-theme="dark"]` 变量体系）。
 
@@ -33,6 +34,7 @@ posture_verifier.py    CLIP 动作判别器（加载 review_visual / review_prom
 clip_vision.py         视觉编码器前向
 dual_fall.py           双模型融合引擎（存在 models/dual_fall.enabled 时启用）
 capture_frames.py      视频 / 摄像头单帧取帧与分段
+history_store.py       本地 SQLite 历史记录与工作台队列存储（events / settings / meta）
 review_assist.py       局部 / 周边对照辅助核对
 media_utils.py         图片校验与保存、视频探测与转码抽帧
 templates/index.html   页面模板（静态资源带版本参数）
@@ -85,6 +87,7 @@ C:\Users\18083\Anaconda\envs\yolov8-env\python.exe app.py
 | --- | --- | --- |
 | `PORT` | `8103` | 服务监听端口（仅绑定 `127.0.0.1`） |
 | `ORDER_MODEL_PATH` | `models/fall.pt` | 指定单一定位权重，降级为通用 `YoloEngine` |
+| `ORDER_HISTORY_DB` | `data/history.db` | 历史记录 SQLite 数据库路径 |
 | `ORDER_RESTORE_QUEUE_PATH` | 空 | 启动时恢复本地导出的复核队列快照 |
 
 ### 常用脚本
@@ -111,7 +114,9 @@ npm run lint                  # 前端 ESLint 检查
 | `POST /api/upload` | 静态图片上传（支持视频 / 摄像头截帧标记） |
 | `POST /api/upload_sequence` | 同一机位时序图片上传（2–122 张） |
 | `GET /api/sequence_progress/<job>` | 时序上传进度 |
-| `POST /api/reset` | 清空事件队列 |
+| `GET /api/history` | 历史记录分页查询（`q / status / channel / page / page_size`） |
+| `POST /api/history/<id>/restore` | 历史记录重新载入工作台队列 |
+| `POST /api/reset` | 清空工作台队列（历史记录保留） |
 
 ## 正常动作排除规则
 
