@@ -3,6 +3,19 @@
 面向公安视频巡查场景的本地离线识别服务：对上传图片、视频截帧、时序图片与本机摄像头单帧做**初筛提示**，
 对疑似倒地给出检测框、动作判别与持续时间证据，由复核员人工确认。系统不自动定性、不做人脸识别、不向第三方上传数据。
 
+## 项目说明
+
+本作品围绕「视频巡查中发现人员晕倒、跌倒并持续告警」这一公安实战场景，提供一套**本地离线、只做初筛提示**的识别工作台：
+上传单张图片、同一机位时序图片、本地视频截帧或本机摄像头单帧即可完成识别，给出检测框、动作判别、持续时间与人工复核闭环。项目亮点：
+
+1. **多模态融合而非单模型硬判**：`fall.pt` 负责倒地 / 坐地 / 站立定位，`fall_scene_classifier.pt` 提供整图场景分，`yolo11n-pose.pt` 做人体关键点复核，CLIP 动作判别器输出 9 类语义（倒地姿态、坐下、蹲下、弯腰、拍照下蹲、系鞋带、躺卧休息、站立或行走、其他场景），多路证据共同决定是否作为候选提示。
+2. **正常动作排除，降低误报**：坐下、蹲下、系鞋带、弯腰、拍照下蹲等日常动作可分别开关排除（`score < 0.25` 且对应规则开启时不作为提示），同时高置信定位（≥ 0.80）仍保留给复核员，避免“一刀切”漏掉真实倒地。
+3. **持续时间判定，符合 10 秒业务规则**：时序图片、视频抽帧、摄像头连续取帧按相邻帧一对一跟踪，同一画面不重复计时；单帧只给姿态线索，满足持续阈值（默认 10 秒，3–60 秒可配）才提示「疑似持续倒地」。
+4. **人工复核闭环与 SQLite 历史记录**：待复核 → 已确认 / 误报 / 已处置，可撤回复核、圈选区域做局部 / 周边辅助核对、人工补报；所有记录落本地 SQLite（`data/history.db`），支持关键词、状态、来源筛选与分页，清空工作台只归档队列、不删历史，历史记录可一键载入工作台。
+5. **公安后台专业界面**：浅色 / 深色双主题一键切换，组件、表格、弹窗、状态色均按公安后台规范适配；前端不内置模拟 / 演示数据，队列全部来自本机真实上传推理。
+6. **本地离线、合规可控**：不调用外部服务、不上传图片，不做人脸识别与身份关联，不自动定性或处置，结果仅作提示由民警确认。
+7. **工程化交付**：业务规则抽为纯函数并由 pytest 覆盖，ruff / Prettier / ESLint / EditorConfig 统一规范，权重与运行数据通过 `.gitignore` 隔离。
+
 ## 功能特性
 
 - **单图识别**：`models/fall.pt` 定位倒地 / 坐地 / 站立候选，`models/fall_scene_classifier.pt` 提供整图场景分，
@@ -42,6 +55,7 @@ static/js/app.js       页面状态、渲染、复核、设置
 static/js/capture.js   本地视频 / 摄像头取帧与上传
 static/css/app.css     主题变量与页面样式
 tests/                 pytest 业务规则测试
+docs/screenshots/      项目运行截图（真实推理与后端接口）
 models/                运行权重与动作判别门控（部署时放置）
 weights/               公开预训练权重（部署时放置）
 datasets/              微调数据集与 YOLO data.yaml（开发用，不随库提交）
@@ -142,6 +156,28 @@ C:\Users\18083\Anaconda\envs\yolov8-env\python.exe -m pytest tests -q
 - **风格**：ruff（`pyproject.toml`，行宽 120、导入排序、未使用变量等按错误处理）+ Prettier（单引号、分号、2 空格、120 列）+ ESLint 9 flat config + EditorConfig（LF、UTF-8）。
 - **提交流程**：`.gitignore` 排除权重、数据集、运行时上传与日志；提交前执行 `ruff check`、`pytest`、`npm run check`。
 - **注释**：只解释原因与约束；对外函数保持简短中文说明。
+
+## 项目截图
+
+截图均来自本机真实运行与真实推理（测试图来自 `static/test-cases/` 公开授权样例，不使用模拟数据），存放于 `docs/screenshots/`：
+
+| 编号 | 文件 | 展示内容 |
+| --- | --- | --- |
+| 1 | `docs/screenshots/01-workspace-light.png` | 浅色主题工作台：素材选择、检测画面、人工复核、本次复核记录 |
+| 2 | `docs/screenshots/02-workspace-dark.png` | 深色主题工作台，公安后台视觉规范 |
+| 3 | `docs/screenshots/03-detect-fall.png` | 上传真实测试图后的识别结果：检测框、姿态置信度 87%、动作判别 |
+| 4 | `docs/screenshots/04-result-detail.png` | 人工复核卡片：初筛姿态、置信度阈值、排除动作与人工复核操作 |
+| 5 | `docs/screenshots/05-settings-dialog.png` | 识别规则设置弹窗：置信度阈值、连续倒地持续时间、正常动作排除开关 |
+| 6 | `docs/screenshots/06-history-dialog.png` | 历史记录弹窗：SQLite 存储的筛选、分页与载入工作台 |
+| 7 | `docs/screenshots/07-normal-action-exclude.png` | 正常动作排除：拍照下蹲被识别为「动作排除」，不作为倒地提示 |
+| 8 | `docs/screenshots/08-api-health.png` | 后端接口 `/api/health`：模型加载、设备 CUDA、权重状态 |
+| 9 | `docs/screenshots/09-api-history.png` | 后端接口 `/api/history`：SQLite 历史记录分页返回 |
+
+![工作台（浅色）](docs/screenshots/01-workspace-light.png)
+
+![遮挡/倒地识别结果](docs/screenshots/03-detect-fall.png)
+
+![历史记录（SQLite）](docs/screenshots/06-history-dialog.png)
 
 ## 合规与红线
 
